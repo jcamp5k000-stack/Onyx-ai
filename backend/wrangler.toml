@@ -1,0 +1,10 @@
+name = "onyx-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-25"
+
+[[kv_namespaces]]
+binding = "KEYS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[ai]
+binding = "AI"
