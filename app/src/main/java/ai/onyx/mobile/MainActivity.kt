@@ -55,6 +55,7 @@ private data class ChatSession(val id: String, val title: String, val messages: 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appResolver = contentResolver
         val prefs = getSharedPreferences("onyx_settings", MODE_PRIVATE)
         setContent {
             var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
@@ -114,7 +115,7 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("ONYX AI", color = fg, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                            Text(if (apiKey.isBlank()) "Add an API key to start" else "AI workspace • $model", color = Muted, fontSize = 11.sp)
+                            Text(if (apiKey.isBlank()) "Add an API key to start" else if (showModelDetails) "AI workspace • $model" else "AI workspace", color = Muted, fontSize = 11.sp)
                         }
                         IconButton(onClick = { newChat() }) { Icon(Icons.Default.Add, "New chat", tint = Muted) }
                     }
