@@ -330,9 +330,9 @@ class MainActivity : ComponentActivity() {
                                             maxLines = 6
                                         )
                                         IconButton(
-                                            enabled = !busy && prompt.isNotBlank(),
+                                            enabled = !busy && (prompt.isNotBlank() || attachments.isNotEmpty()),
                                             onClick = {
-                                                val question = prompt.trim()
+                                                val question = prompt.trim().ifBlank { "Please inspect the attached file(s) and help me with them." }
                                                 val selectedAttachments = attachments.toList()
                                                 attachments.clear()
                                                 val displayText = if (selectedAttachments.isEmpty()) question else question + "\n\nAttached: " + selectedAttachments.joinToString(", ") { it.name }
