@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
                                                             JSONObject().put("role", role).put("content", body)
                                                         }
                                                         val result = withContext(Dispatchers.IO) {
-                                                            postJson("/chat", JSONObject().put("messages", JSONArray(requestMessages)), accessKey)
+                                                            postJson("/chat", JSONObject().put("messages", JSONArray(requestMessages)).put("key", accessKey), accessKey)
                                                         }
                                                         messages.add("assistant" to result.getString("reply"))
                                                         saveMessages()
