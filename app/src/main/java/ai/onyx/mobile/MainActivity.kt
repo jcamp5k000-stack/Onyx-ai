@@ -32,7 +32,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 // Set this to the HTTPS URL printed after deploying the Cloudflare Worker.
-private const val BACKEND_URL = "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev"
+private const val BACKEND_URL = "https://onyxai.jcamp5k000.workers.dev"
 
 private val Ink = Color(0xFF09070F)
 private val Panel = Color(0xFF15111F)
