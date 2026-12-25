@@ -1,8 +1,14 @@
 package ai.onyx.mobile
 
 import android.os.Bundle
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Key
@@ -26,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +68,20 @@ class MainActivity : ComponentActivity() {
             var drawerOpen by remember { mutableStateOf(false) }
             val messages = remember { mutableStateListOf<Pair<String, String>>() }
             val scope = rememberCoroutineScope()
+            val context = LocalContext.current
+            val attachments = remember { mutableStateListOf<ChatAttachment>() }
+            val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    try { attachments.add(readAttachment(context, uri)) }
+                    catch (e: Exception) { notice = e.message ?: "Could not open that file." }
+                }
+            }
+            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    try { attachments.add(readAttachment(context, uri)) }
+                    catch (e: Exception) { notice = e.message ?: "Could not open that image." }
+                }
+            }
 
             fun saveMessages() {
                 val array = JSONArray()
@@ -273,7 +296,23 @@ class MainActivity : ComponentActivity() {
                             Surface(color = Ink, shadowElevation = 8.dp) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                                     Row(
-                                        Modifier.fillMaxWidth().background(SurfaceRaised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                        if (attachments.isNotEmpty()) {
+                                        Text("Attached: " + attachments.joinToString(", ") { it.name }, color = Accent, fontSize = 11.sp, maxLines = 2)
+                                        TextButton(onClick = { attachments.clear() }) { Text("Remove attachments", color = Muted) }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                                            Icon(Icons.Default.AttachFile, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("File")
+                                        }
+                                        OutlinedButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy) {
+                                            Icon(Icons.Default.Image, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("Photo")
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth().background(SurfaceRaised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)),
                                         verticalAlignment = Alignment.Bottom
                                     ) {
                                         TextField(
@@ -294,9 +333,12 @@ class MainActivity : ComponentActivity() {
                                             enabled = !busy && prompt.isNotBlank(),
                                             onClick = {
                                                 val question = prompt.trim()
+                                                val selectedAttachments = attachments.toList()
+                                                attachments.clear()
+                                                val displayText = if (selectedAttachments.isEmpty()) question else question + "\n\nAttached: " + selectedAttachments.joinToString(", ") { it.name }
                                                 prompt = ""
                                                 notice = ""
-                                                messages.add("user" to question)
+                                                messages.add("user" to displayText)
                                                 saveMessages()
                                                 busy = true
                                                 scope.launch {
@@ -304,8 +346,20 @@ class MainActivity : ComponentActivity() {
                                                         val requestMessages = messages.map { (role, body) ->
                                                             JSONObject().put("role", role).put("content", body)
                                                         }
+                                                        val attachmentJson = JSONArray()
+                                                        selectedAttachments.forEach { file ->
+                                                            attachmentJson.put(JSONObject()
+                                                                .put("name", file.name)
+                                                                .put("mimeType", file.mimeType)
+                                                                .put("size", file.size)
+                                                                .put("data", file.data ?: JSONObject.NULL)
+                                                                .put("text", file.text ?: JSONObject.NULL))
+                                                        }
                                                         val result = withContext(Dispatchers.IO) {
-                                                            postJson("/chat", JSONObject().put("messages", JSONArray(requestMessages)).put("key", accessKey), accessKey)
+                                                            postJson("/chat", JSONObject()
+                                                                .put("messages", JSONArray(requestMessages))
+                                                                .put("attachments", attachmentJson)
+                                                                .put("key", accessKey), accessKey)
                                                         }
                                                         messages.add("assistant" to result.getString("reply"))
                                                         saveMessages()
@@ -345,6 +399,42 @@ private fun PromptCard(title: String, subtitle: String, onClick: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = Muted, fontSize = 12.sp)
         }
+    }
+}
+
+private data class ChatAttachment(
+    val name: String,
+    val mimeType: String,
+    val size: Int,
+    val data: String? = null,
+    val text: String? = null
+)
+
+private fun readAttachment(context: Context, uri: Uri): ChatAttachment {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri) ?: "application/octet-stream"
+    var name = "attachment"
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0) name = cursor.getString(index) ?: name
+        }
+    }
+    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("Could not read the selected file.")
+    if (bytes.size > 5 * 1024 * 1024) throw IllegalStateException("Files must be 5 MB or smaller.")
+    val lower = name.lowercase()
+    return when {
+        mime.startsWith("image/") -> ChatAttachment(name, mime, bytes.size, data = Base64.encodeToString(bytes, Base64.NO_WRAP))
+        mime.startsWith("text/") || lower.endsWith(".kt") || lower.endsWith(".java") ||
+            lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".json") ||
+            lower.endsWith(".xml") || lower.endsWith(".html") || lower.endsWith(".css") ||
+            lower.endsWith(".py") || lower.endsWith(".cpp") || lower.endsWith(".h") ||
+            lower.endsWith(".md") || lower.endsWith(".txt") || lower.endsWith(".gradle") -> {
+            val text = bytes.toString(Charsets.UTF_8).take(100_000)
+            ChatAttachment(name, mime, bytes.size, text = text)
+        }
+        else -> ChatAttachment(name, mime, bytes.size)
     }
 }
 
