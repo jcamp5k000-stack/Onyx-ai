@@ -13,7 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,11 +23,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+
+// Set this to the HTTPS URL printed after deploying the Cloudflare Worker.
+private const val BACKEND_URL = "https://YOUR-WORKER-NAME.YOUR-SUBDOMAIN.workers.dev"
 
 private val Ink = Color(0xFF09070F)
 private val Panel = Color(0xFF15111F)
@@ -39,20 +44,33 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("onyx_settings", MODE_PRIVATE)
         setContent {
-            var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
-            var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "https://api.openai.com/v1") ?: "") }
-            var model by remember { mutableStateOf(prefs.getString("model", "gpt-4o-mini") ?: "") }
-            var showSettings by remember { mutableStateOf(false) }
-            var prompt by remember { mutableStateOf("") }
+            var accessKey by remember { mutableStateOf(prefs.getString("access_key", "") ?: "") }
+            var keyInput by remember { mutableStateOf("") }
+            var activated by remember { mutableStateOf(accessKey.isNotBlank()) }
+            var verifying by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
-            var error by remember { mutableStateOf("") }
+            var prompt by remember { mutableStateOf("") }
+            var notice by remember { mutableStateOf("") }
             val messages = remember { mutableStateListOf<Pair<String, String>>() }
             val scope = rememberCoroutineScope()
 
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = Ink, surface = Panel, primary = Purple,
-                onBackground = Color.White, onSurface = Color.White
-            )) {
+            fun saveMessages() {
+                val array = JSONArray()
+                messages.forEach { (role, text) -> array.put(JSONObject().put("role", role).put("text", text)) }
+                prefs.edit().putString("chat_messages", array.toString()).apply()
+            }
+            LaunchedEffect(Unit) {
+                val saved = prefs.getString("chat_messages", "[]") ?: "[]"
+                try {
+                    val array = JSONArray(saved)
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        messages.add(item.getString("role") to item.getString("text"))
+                    }
+                } catch (_: Exception) { }
+            }
+
+            MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, onBackground = Color.White, onSurface = Color.White)) {
                 Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF130D20), Ink)))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(38.dp).background(Brush.linearGradient(listOf(Purple, Color(0xFF4D2B86))), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
@@ -60,103 +78,107 @@ class MainActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("ONYX AI", fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                            Text("Your AI coding workspace", color = Muted, fontSize = 11.sp)
+                            Text("ONYX", fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                            Text("AI assistant", color = Muted, fontSize = 11.sp)
                         }
-                        IconButton(onClick = { messages.clear(); error = "" }) { Icon(Icons.Default.Add, "New chat", tint = Muted) }
-                        IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings", tint = Muted) }
+                        if (activated) IconButton(onClick = {
+                            messages.clear(); notice = ""; prefs.edit().remove("chat_messages").apply()
+                        }) { Icon(Icons.Default.Add, "New chat", tint = Muted) }
                     }
                     HorizontalDivider(color = Color(0xFF30253E))
-                    if (messages.isEmpty()) {
-                        Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("✦", color = Purple, fontSize = 42.sp)
-                            Spacer(Modifier.height(12.dp))
-                            Text("What are we building?", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                            Text("Ask ONYX to write code, explain errors, or plan your next project.", color = Muted, fontSize = 13.sp)
-                            Spacer(Modifier.height(25.dp))
-                            listOf("Build me an Android app", "Debug this code", "Explain a programming concept").forEach { suggestion ->
-                                OutlinedButton(onClick = { prompt = suggestion }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text(suggestion) }
-                            }
-                        }
-                    } else {
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(messages) { item ->
-                                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.first == "You") Alignment.End else Alignment.Start) {
-                                    Text(item.first.uppercase(), color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    Spacer(Modifier.height(5.dp))
-                                    Surface(color = if (item.first == "You") Color(0xFF302044) else Panel, shape = RoundedCornerShape(16.dp)) {
-                                        Text(item.second, Modifier.padding(14.dp), color = Color.White, fontSize = 14.sp)
-                                    }
-                                }
-                            }
-                            if (busy) item { Text("ONYX is thinking…", color = Muted, modifier = Modifier.padding(8.dp)) }
-                            if (error.isNotBlank()) item { Text(error, color = Color(0xFFFF8585), fontSize = 12.sp) }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(12.dp).background(Panel, RoundedCornerShape(22.dp)).padding(8.dp), verticalAlignment = Alignment.Bottom) {
-                        BasicTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.weight(1f).padding(12.dp), textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp), cursorBrush = Brush.verticalGradient(listOf(Purple, Purple)), decorationBox = { inner ->
-                            Box { if (prompt.isEmpty()) Text("Message ONYX…", color = Muted); inner() }
-                        })
-                        IconButton(enabled = !busy && prompt.isNotBlank(), onClick = {
-                            val question = prompt.trim()
-                            prompt = ""
-                            messages.add("You" to question)
-                            if (apiKey.isBlank()) { error = "Add your API key in Settings to connect an AI model." }
-                            else {
-                                busy = true; error = ""
+
+                    if (!activated) {
+                        Column(Modifier.weight(1f).fillMaxWidth().padding(26.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.Key, null, tint = Purple, modifier = Modifier.size(42.dp))
+                            Spacer(Modifier.height(18.dp))
+                            Text("Welcome to ONYX", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            Text("Enter the access key provided by the ONYX administrator.", color = Muted, fontSize = 13.sp)
+                            Spacer(Modifier.height(24.dp))
+                            OutlinedTextField(value = keyInput, onValueChange = { keyInput = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("ONYX access key") }, placeholder = { Text("ONYX-XXXXX-XXXXX-XXXXX") }, colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple, focusedLabelColor = Purple))
+                            Spacer(Modifier.height(14.dp))
+                            Button(enabled = keyInput.isNotBlank() && !verifying, onClick = {
+                                verifying = true; notice = ""
                                 scope.launch {
                                     try {
-                                        val answer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { askModel(endpoint, model, apiKey, messages.dropLast(0).map { it.first to it.second }) }
-                                        messages.add("ONYX" to answer)
-                                    } catch (e: Exception) { error = "Connection failed: ${e.message ?: "check your API settings"}" }
-                                    finally { busy = false }
+                                        withContext(Dispatchers.IO) { postJson("/api/activate", JSONObject().put("key", keyInput.trim()), null) }
+                                        accessKey = keyInput.trim()
+                                        prefs.edit().putString("access_key", accessKey).apply()
+                                        activated = true
+                                    } catch (e: Exception) { notice = e.message ?: "Could not verify key." }
+                                    finally { verifying = false }
+                                }
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text(if (verifying) "Verifying…" else "Activate ONYX") }
+                            if (notice.isNotBlank()) Text(notice, color = Color(0xFFFF8585), modifier = Modifier.padding(top = 12.dp), fontSize = 12.sp)
+                        }
+                    } else {
+                        if (messages.isEmpty()) {
+                            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("✦", color = Purple, fontSize = 42.sp)
+                                Spacer(Modifier.height(12.dp))
+                                Text("What can I help with?", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                                Text("Ask anything. Build, learn, write, and explore.", color = Muted, fontSize = 13.sp)
+                                Spacer(Modifier.height(24.dp))
+                                listOf("Help me build an Android app", "Explain a coding error", "Write a Python script").forEach { suggestion ->
+                                    OutlinedButton(onClick = { prompt = suggestion }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text(suggestion) }
                                 }
                             }
-                        }) {
-                            Icon(Icons.Default.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.background(Purple, RoundedCornerShape(14.dp)).padding(10.dp))
+                        } else {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(messages) { item ->
+                                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.first == "user") Alignment.End else Alignment.Start) {
+                                        Text(if (item.first == "user") "YOU" else "ONYX", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(5.dp))
+                                        Surface(color = if (item.first == "user") Color(0xFF302044) else Panel, shape = RoundedCornerShape(16.dp)) {
+                                            Text(item.second, Modifier.padding(14.dp), color = Color.White, fontSize = 14.sp)
+                                        }
+                                    }
+                                }
+                                if (busy) item { Text("ONYX is thinking…", color = Muted, modifier = Modifier.padding(8.dp)) }
+                                if (notice.isNotBlank()) item { Text(notice, color = Color(0xFFFF8585), fontSize = 12.sp) }
+                            }
                         }
+                        Row(Modifier.fillMaxWidth().padding(12.dp).background(Panel, RoundedCornerShape(22.dp)).padding(8.dp), verticalAlignment = Alignment.Bottom) {
+                            BasicTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.weight(1f).padding(12.dp), textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp), cursorBrush = Brush.verticalGradient(listOf(Purple, Purple)), decorationBox = { inner ->
+                                Box { if (prompt.isEmpty()) Text("Message ONYX…", color = Muted); inner() }
+                            })
+                            IconButton(enabled = !busy && prompt.isNotBlank(), onClick = {
+                                val question = prompt.trim(); prompt = ""; notice = ""
+                                messages.add("user" to question); saveMessages(); busy = true
+                                scope.launch {
+                                    try {
+                                        val requestMessages = messages.map { (role, body) -> JSONObject().put("role", role).put("content", body) }
+                                        val result = withContext(Dispatchers.IO) { postJson("/api/chat", JSONObject().put("messages", JSONArray(requestMessages)), accessKey) }
+                                        messages.add("assistant" to result.getString("reply")); saveMessages()
+                                    } catch (e: Exception) { notice = e.message ?: "AI request failed." }
+                                    finally { busy = false }
+                                }
+                            }) {
+                                Icon(Icons.Default.ArrowUpward, "Send", tint = Color.White, modifier = Modifier.background(Purple, RoundedCornerShape(14.dp)).padding(10.dp))
+                            }
+                        }
+                        Text("ONYX may make mistakes. Check important information.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 7.dp))
                     }
-                    Text("AI can make mistakes. Review generated code before running it.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 7.dp))
                 }
-                if (showSettings) AlertDialog(
-                    onDismissRequest = { showSettings = false },
-                    title = { Text("AI connection") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("OpenAI-compatible API", color = Muted, fontSize = 12.sp)
-                            OutlinedTextField(endpoint, { endpoint = it }, label = { Text("API base URL") }, singleLine = true)
-                            OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true)
-                            OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API key") }, singleLine = true)
-                            Text("Your key is saved in this app's private preferences. For production, use a trusted backend proxy rather than shipping a shared key.", color = Muted, fontSize = 11.sp)
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = {
-                        prefs.edit().putString("api_key", apiKey).putString("endpoint", endpoint.trimEnd('/')).putString("model", model).apply()
-                        endpoint = endpoint.trimEnd('/'); showSettings = false
-                    }) { Text("Save") } },
-                    dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancel") } },
-                    containerColor = Panel
-                )
             }
         }
     }
 }
 
-private fun askModel(base: String, model: String, key: String, history: List<Pair<String, String>>): String {
-    val url = URL(base.trimEnd('/') + "/chat/completions")
-    val conn = (url.openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000
-        doOutput = true
-        setRequestProperty("Authorization", "Bearer $key")
+private fun postJson(path: String, payload: JSONObject, accessKey: String?): JSONObject {
+    require(!BACKEND_URL.contains("YOUR-WORKER-NAME")) { "ONYX backend isn't configured yet. Set BACKEND_URL after deploying the backend." }
+    val connection = (URL(BACKEND_URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"; connectTimeout = 15000; readTimeout = 90000; doOutput = true
         setRequestProperty("Content-Type", "application/json")
+        if (!accessKey.isNullOrBlank()) setRequestProperty("X-ONYX-KEY", accessKey)
     }
-    val msgs = JSONArray()
-    msgs.put(JSONObject().put("role", "system").put("content", "You are ONYX AI, a helpful coding assistant. Provide clear explanations and correct code."))
-    history.forEach { (who, body) -> msgs.put(JSONObject().put("role", if (who == "You") "user" else "assistant").put("content", body)) }
-    val payload = JSONObject().put("model", model).put("messages", msgs).put("temperature", 0.4)
-    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-    val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-    val response = stream.bufferedReader().use { it.readText() }
-    if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}: ${response.take(300)}")
-    return JSONObject(response).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+    val code = connection.responseCode
+    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+    val body = stream.bufferedReader().use { it.readText() }
+    if (code !in 200..299) {
+        val message = try { JSONObject(body).optString("error", "Request failed ($code)") } catch (_: Exception) { "Request failed ($code)" }
+        throw IllegalStateException(message)
+    }
+    return JSONObject(body)
 }
