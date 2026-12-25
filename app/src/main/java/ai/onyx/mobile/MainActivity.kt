@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("onyx_settings", MODE_PRIVATE)
+        // Remove legacy provider credentials from the previous API-key build.
+        prefs.edit().remove("api_key").remove("endpoint").remove("model").apply()
         setContent {
             var accessKey by remember { mutableStateOf(prefs.getString("access_key", "") ?: "") }
             var keyInput by remember { mutableStateOf("") }
