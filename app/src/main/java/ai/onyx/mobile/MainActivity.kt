@@ -295,8 +295,7 @@ class MainActivity : ComponentActivity() {
 
                             Surface(color = Ink, shadowElevation = 8.dp) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                    Row(
-                                        if (attachments.isNotEmpty()) {
+                                    if (attachments.isNotEmpty()) {
                                         Text("Attached: " + attachments.joinToString(", ") { it.name }, color = Accent, fontSize = 11.sp, maxLines = 2)
                                         TextButton(onClick = { attachments.clear() }) { Text("Remove attachments", color = Muted) }
                                     }
@@ -312,7 +311,8 @@ class MainActivity : ComponentActivity() {
                                             Text("Photo")
                                         }
                                     }
-                                    Row(Modifier.fillMaxWidth().background(SurfaceRaised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)),
+                                    Row(
+                                        Modifier.fillMaxWidth().background(SurfaceRaised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.Bottom
                                     ) {
                                         TextField(
