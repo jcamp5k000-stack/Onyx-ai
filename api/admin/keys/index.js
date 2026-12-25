@@ -1,0 +1,6 @@
+const {send,hash,token,verify,db}=require("../../_lib");
+module.exports=async function(req,res){ if(req.method==="OPTIONS")return send(res,204,{}); if(!verify(req))return send(res,401,{error:"Owner login required."}); try{
+ if(req.method==="GET"){const rows=await db("onyx_keys?select=id,created_at,expires_at,active,revoked_at&order=created_at.desc");return send(res,200,{keys:rows});}
+ if(req.method==="POST"){const count=Math.max(1,Math.min(25,Number(req.body?.count)||1));const days=Math.max(0,Math.min(3650,Number(req.body?.days)||0));const keys=[];for(let i=0;i<count;i++){const raw="ONYX-"+token()+"-"+token()+"-"+token();const expires=days?new Date(Date.now()+days*86400000).toISOString():null;const rows=await db("onyx_keys",{method:"POST",body:JSON.stringify({key_hash:hash(raw),expires_at:expires,active:true})});keys.push({key:raw,id:rows[0].id,expiresAt:expires});}return send(res,200,{keys});}
+ return send(res,405,{error:"Method not allowed"});
+ }catch(e){return send(res,500,{error:e.message});}};
