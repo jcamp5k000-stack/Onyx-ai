@@ -62,6 +62,18 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putString("chat_messages", array.toString()).apply()
             }
             LaunchedEffect(Unit) {
+                if (accessKey.isNotBlank()) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            postJson("/api/activate", JSONObject().put("key", accessKey), null)
+                        }
+                    } catch (e: Exception) {
+                        activated = false
+                        accessKey = ""
+                        prefs.edit().remove("access_key").apply()
+                        notice = e.message ?: "Your ONYX access key is no longer valid."
+                    }
+                }
                 val saved = prefs.getString("chat_messages", "[]") ?: "[]"
                 try {
                     val array = JSONArray(saved)
