@@ -1,24 +1,35 @@
 # ONYX AI
 
-ONYX AI is an Android coding-assistant starter app with a dark purple interface and an OpenAI-compatible chat connection.
+ONYX is an Android AI assistant with private access keys and a ChatGPT-inspired interface.
 
-## Build
+## Free AI backend and private key website
 
-Open this repository in Android Studio, or push a commit to run **Build ONYX AI APK** in GitHub Actions. The workflow uploads an artifact named `ONYX-AI-build`.
+The backend uses Cloudflare Workers AI (Llama 3.1 8B) and KV. It does not require an OpenAI API key. Cloudflare offers a limited free daily AI allowance; requests can pause when that allowance is exhausted. This is not unlimited free compute.
 
-## Connect an AI model
+### Deploy the backend
 
-Open Settings in the app and enter:
-- API base URL (for example, `https://api.openai.com/v1`)
-- Model name
-- API key
+1. Create a Cloudflare account and install Wrangler: `npm install -g wrangler`.
+2. From the `backend` directory run `wrangler login`.
+3. Create a KV namespace: `wrangler kv namespace create KEYS`.
+4. Put the returned namespace ID in `backend/wrangler.toml`.
+5. Set your private admin password: `wrangler secret put ADMIN_PASSWORD`. Never put this password in the app or GitHub.
+6. Deploy: `wrangler deploy`.
+7. Open your Worker URL in a browser. The private admin console is at that URL. Only someone with your admin password can generate keys.
 
-The app sends chat requests to the OpenAI-compatible `/chat/completions` endpoint. API usage may incur charges from your provider.
+Keys are random, stored as SHA-256 hashes, and displayed only once. The app checks keys against the backend. Never share your admin password.
 
-## Security note
+### Connect the Android app
 
-This starter stores the entered API key in app-private preferences, which is not a production-grade secret vault. Do not distribute a build containing a shared API key. For a public release, route requests through a backend that keeps provider credentials server-side and add proper authentication.
+Set the deployed Worker URL in `app/src/main/java/ai/onyx/mobile/MainActivity.kt` as `BACKEND_URL`, then push to GitHub. The Actions workflow builds the APK.
 
-## Current scope
+## Android build
 
-This first build provides the branded chat UI and live model connection. Project file management, GitHub operations, code execution, voice, and image generation are not implemented yet.
+Push to GitHub or run the Build ONYX AI APK workflow manually. Download the `ONYX-AI-build` artifact from Actions.
+
+## Limits and security
+
+- No OpenAI key or paid OpenAI account is needed.
+- Free AI usage is subject to Cloudflare's published limits and availability.
+- The admin website must be deployed before app activation/chat can work.
+- Use HTTPS (the Worker URL provides it). Keep `ADMIN_PASSWORD` private.
+- This is a functional starting point, not unlimited free inference.
