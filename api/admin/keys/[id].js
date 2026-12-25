@@ -1,2 +1,2 @@
-const {send,verify,db}=require("../../_lib");
+const {send,verify,db}=require("../../../lib/onyx");
 module.exports=async function(req,res){ if(req.method==="OPTIONS")return send(res,204,{}); if(req.method!=="DELETE")return send(res,405,{error:"Method not allowed"}); if(!verify(req))return send(res,401,{error:"Owner login required."}); try{const id=String(req.query.id||"");if(!/^[0-9a-f-]{36}$/i.test(id))return send(res,400,{error:"Invalid key ID."});const rows=await db("onyx_keys?id=eq."+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({active:false,revoked_at:new Date().toISOString()})});if(!rows.length)return send(res,404,{error:"Key not found."});return send(res,200,{success:true});}catch(e){return send(res,500,{error:e.message});}};
