@@ -1,0 +1,9 @@
+const crypto = require("node:crypto");
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Content-Type, X-ONYX-SESSION, X-ONYX-KEY" };
+function send(res,status,data){ Object.entries(cors).forEach(([k,v])=>res.setHeader(k,v)); res.status(status).json(data); }
+function hash(s){ return crypto.createHash("sha256").update(s).digest("hex"); }
+function token(){ return crypto.randomBytes(5).toString("hex").toUpperCase().replace(/[^A-F0-9]/g,""); }
+function sign(payload){ const body=Buffer.from(JSON.stringify(payload)).toString("base64url"); const sig=crypto.createHmac("sha256",process.env.ONYX_SESSION_SECRET||"").update(body).digest("base64url"); return body+"."+sig; }
+function verify(req){ try { const raw=req.headers["x-onyx-session"]||""; const [body,sig]=raw.split("."); if(!body||!sig||!process.env.ONYX_SESSION_SECRET)return false; const expected=crypto.createHmac("sha256",process.env.ONYX_SESSION_SECRET).update(body).digest(); const actual=Buffer.from(sig,"base64url"); if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))return false; const p=JSON.parse(Buffer.from(body,"base64url").toString()); return p.exp>Date.now(); } catch { return false; } }
+async function db(path,options={}){ const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY; if(!base||!key)throw Error("Server setup incomplete: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel."); const r=await fetch(base.replace(/\/$/,"")+"/rest/v1/"+path,{...options,headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json",Prefer:options.prefer||"return=representation",...(options.headers||{})}}); const t=await r.text(); let d;try{d=t?JSON.parse(t):null}catch{d=t} if(!r.ok)throw Error(d?.message||d?.error||"Database request failed."); return d; }
+module.exports={send,hash,token,sign,verify,db};
