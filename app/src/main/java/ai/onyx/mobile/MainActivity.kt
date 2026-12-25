@@ -32,7 +32,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 // Set this to the HTTPS URL printed after deploying the Cloudflare Worker.
-private const val BACKEND_URL = "https://onyxai.jcamp5k000.workers.dev"
+private const val BACKEND_URL = "https://nrurhpjvpkagnsnetkir.supabase.co/functions/v1/onyx"
 
 private val Ink = Color(0xFF09070F)
 private val Panel = Color(0xFF15111F)
@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 if (accessKey.isNotBlank()) {
                     try {
                         withContext(Dispatchers.IO) {
-                            postJson("/api/activate", JSONObject().put("key", accessKey), null)
+                            postJson("/activate", JSONObject().put("key", accessKey), null)
                         }
                     } catch (e: Exception) {
                         activated = false
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                 verifying = true; notice = ""
                                 scope.launch {
                                     try {
-                                        withContext(Dispatchers.IO) { postJson("/api/activate", JSONObject().put("key", keyInput.trim()), null) }
+                                        withContext(Dispatchers.IO) { postJson("/activate", JSONObject().put("key", keyInput.trim()), null) }
                                         accessKey = keyInput.trim()
                                         prefs.edit().putString("access_key", accessKey).apply()
                                         activated = true
@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
                                 scope.launch {
                                     try {
                                         val requestMessages = messages.map { (role, body) -> JSONObject().put("role", role).put("content", body) }
-                                        val result = withContext(Dispatchers.IO) { postJson("/api/chat", JSONObject().put("messages", JSONArray(requestMessages)), accessKey) }
+                                        val result = withContext(Dispatchers.IO) { postJson("/chat", JSONObject().put("messages", JSONArray(requestMessages)), accessKey) }
                                         messages.add("assistant" to result.getString("reply")); saveMessages()
                                     } catch (e: Exception) { notice = e.message ?: "AI request failed." }
                                     finally { busy = false }
